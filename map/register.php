@@ -32,6 +32,7 @@ try {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Créer un compte - <?= mapEscape(MAP_APP_NAME) ?></title>
+  <link rel="icon" type="image/svg+xml" href="<?= mapEscape(mapUrl('/favicon.svg')) ?>">
   <link rel="stylesheet" href="<?= mapEscape(mapUrl('/css/map.css')) ?>">
 </head>
 <body>

@@ -152,6 +152,7 @@ if ($error !== null && is_string($_POST['body_html'] ?? null)) {
           <a class="button button-small" href="<?= mapEscape($url($createQuery)) ?>">+ Nouvelle fiche</a>
           <?php if ($canManageCodex): ?>
             <a class="button button-secondary button-small" href="<?= mapEscape($url(['mode' => 'import'])) ?>" <?= $mode === 'import' ? 'aria-current="page"' : '' ?>>Importer</a>
+            <a class="button button-secondary button-small" href="<?= mapEscape(mapUrlWithQuery('/scenarios.php', ['campaignId' => $campaignId])) ?>">Scénarios</a>
           <?php endif; ?>
         </div>
       <?php endif; ?>

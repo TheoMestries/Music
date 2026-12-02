@@ -1,3 +1,8 @@
+.content-shell:has(.scenarios-layout, .scenario-reader),
+.app-layout:has(.scenarios-layout) :is(.header-bar, .flash-stack) {
+  max-width: none;
+}
+
 .scenarios-layout {
   display: grid;
   grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr);
@@ -127,7 +132,6 @@
 .scenario-suggestions .is-selected { background: var(--bg-muted); }
 .scenario-add { margin-top: .85rem; }
 
-.scenario-reader { max-width: 54rem; margin-inline: auto; }
 .scenario-reader-heading {
   display: flex;
   flex-wrap: wrap;

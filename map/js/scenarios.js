@@ -21,7 +21,56 @@
   let conflict = false;
   let pendingImages = 0;
   let openReaderAfterSave = false;
+  let deleting = false;
   let timer;
+
+  const pasteTags = new Set('a span p div strong b em i u s strike del sup sub ul ol li h1 h2 h3 h4 h5 h6 blockquote table thead tbody tfoot tr td th pre code dl dt dd br hr'.split(' '));
+  const discardedPasteTags = new Set(['script', 'style', 'iframe', 'object', 'template', 'svg', 'math']);
+  const pasteStyles = ['font-weight', 'font-style', 'font-size', 'text-decoration-line', 'text-align', 'color', 'background-color'];
+
+  function formattedPaste(html) {
+    const source = document.createElement('template');
+    source.innerHTML = html;
+    const output = document.createElement('template');
+    function copyChildren(from, to) {
+      for (const child of from.childNodes) {
+        if (child.nodeType === Node.TEXT_NODE) {
+          to.append(child.data);
+          continue;
+        }
+        if (child.nodeType !== Node.ELEMENT_NODE || discardedPasteTags.has(child.localName)) continue;
+        const tag = child.localName === 'strike' ? 's' : child.localName;
+        if (!pasteTags.has(tag)) {
+          copyChildren(child, to);
+          continue;
+        }
+        const href = tag === 'a' ? child.getAttribute('href')?.trim() : null;
+        if (tag === 'a' && !/^(?:https?:\/\/|mailto:)[^\s\p{C}]+$/iu.test(href ?? '')) {
+          copyChildren(child, to);
+          continue;
+        }
+        const clean = document.createElement(tag);
+        if (href) clean.setAttribute('href', href);
+        for (const property of pasteStyles) {
+          const value = child.style.getPropertyValue(property);
+          if (value) clean.style.setProperty(property, value);
+        }
+        if (!clean.style.textAlign && child.hasAttribute('align')) {
+          clean.style.textAlign = child.getAttribute('align');
+        }
+        if (tag === 'td' || tag === 'th') {
+          for (const attribute of ['colspan', 'rowspan']) {
+            const value = child.getAttribute(attribute);
+            if (/^[1-9]\d{0,2}$/.test(value ?? '')) clean.setAttribute(attribute, value);
+          }
+        }
+        copyChildren(child, clean);
+        to.append(clean);
+      }
+    }
+    copyChildren(source.content, output.content);
+    return output.content.textContent.trim() || output.content.querySelector('hr, table') ? output.innerHTML : '';
+  }
 
   function showStatus(message, error = false) {
     status.textContent = message;
@@ -55,7 +104,7 @@
 
   async function save() {
     clearTimeout(timer);
-    if (saving || conflict || pendingImages) return;
+    if (deleting || saving || conflict || pendingImages) return;
     if (edits === savedEdits) {
       if (openReaderAfterSave) {
         openReaderAfterSave = false;
@@ -352,11 +401,18 @@
     });
     editor.addEventListener('paste', event => {
       event.preventDefault();
-      const image = Array.from(event.clipboardData?.items ?? []).find(item => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile();
+      const clipboard = event.clipboardData;
+      const html = clipboard?.getData('text/html');
+      const formatted = html && formattedPaste(html);
+      if (formatted) {
+        document.execCommand('insertHTML', false, formatted);
+        return;
+      }
+      const image = Array.from(clipboard?.items ?? []).find(item => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile();
       if (image) {
         insertImage(image);
       } else {
-        document.execCommand('insertText', false, event.clipboardData?.getData('text/plain') ?? '');
+        document.execCommand('insertText', false, clipboard?.getData('text/plain') ?? '');
       }
     });
     editor.addEventListener('drop', event => event.preventDefault());
@@ -475,6 +531,11 @@
   });
   title.addEventListener('input', () => changed());
   workspace.querySelector('[data-scenario-save]').addEventListener('click', save);
+  workspace.querySelector('[data-scenario-delete]').addEventListener('submit', event => {
+    if (event.defaultPrevented) return;
+    deleting = true;
+    clearTimeout(timer);
+  });
   readLink?.addEventListener('click', event => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || (edits === savedEdits && !pendingImages)) return;
     event.preventDefault();
@@ -492,7 +553,7 @@
     changed(true);
   });
   window.addEventListener('beforeunload', event => {
-    if (edits !== savedEdits || pendingImages) {
+    if (!deleting && (edits !== savedEdits || pendingImages)) {
       event.preventDefault();
       event.returnValue = '';
     }

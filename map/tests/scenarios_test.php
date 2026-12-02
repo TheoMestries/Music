@@ -23,7 +23,9 @@ $payload = ['title' => 'Nouveau nom', 'blocks' => [
     ['title' => 'Rencontre', 'html' => '<h2>[[fiche:12]]</h2><p><strong>Texte</strong></p><script>secret</script>'
         . "<img data-scenario-image=\"$validImage\" src=\"https://example.test/image\" onerror=\"action()\"><img data-scenario-image=\"$otherImage\">"
         . '<a href="javascript:action()">Lien</a>', 'collapsed' => true],
-    ['title' => 'Introduction', 'html' => '<p>Après la rencontre</p>'],
+    ['title' => 'Introduction', 'html' => '<h2 style="text-align:center;position:fixed">Après la rencontre</h2>'
+        . '<p><span style="font-weight:700; font-style:italic; font-size:14pt; color:#aa33bb; text-decoration: underline; background-image:url(example.png)">Texte collé</span></p>'
+        . '<ul><li>Élément</li></ul><table><tr><td colspan="2">Cellule</td></tr></table>'],
 ]];
 
 assertScenariosTest(mapScenarioSave($pdo, 1, 1, 1, $payload) === 2, 'La sauvegarde doit avancer la révision.');
@@ -31,6 +33,11 @@ $scenario = mapScenarioFind($pdo, 1, 1);
 assertScenariosTest($scenario['title'] === 'Nouveau nom' && array_column($scenario['blocks'], 'title') === ['Rencontre', 'Introduction'],
     'Le scénario doit retrouver le nom et les blocs dans l’ordre envoyé.');
 $stored = $scenario['blocks'][0];
+assertScenariosTest($scenario['blocks'][1]['html']
+    === '<h2 style="text-align: center">Après la rencontre</h2>'
+    . '<p><span style="font-weight: 700; font-style: italic; font-size: 14pt; color: #aa33bb; text-decoration-line: underline">Texte collé</span></p>'
+    . '<ul><li>Élément</li></ul><table><tr><td colspan="2">Cellule</td></tr></table>',
+    'La mise en forme du texte collé est conservée après enregistrement.');
 assertScenariosTest($stored['collapsed'] && $stored['html'] === '<h2>[[fiche:12]]</h2><p><strong>Texte</strong></p>'
     . '<img data-scenario-image="' . $validImage . '" alt="">Lien', 'Le texte doit conserver la mise en forme et les références autorisées.');
 $rendered = mapScenarioHtml($stored['html'], mapScenarioImageIds($pdo, 1), static fn (int $id): string => mapScenarioImageUrl(1, 1, $id));
@@ -52,4 +59,22 @@ foreach ([[1, 1, 409], [2, 2, 404]] as [$campaignId, $revision, $status]) {
         assertScenariosTest($error->getStatusCode() === $status, 'Statut inattendu lors du refus de sauvegarde.');
     }
 }
+foreach ([[2, 1], [1, 999]] as [$campaignId, $scenarioId]) {
+    try {
+        mapScenarioDelete($pdo, $campaignId, $scenarioId);
+        throw new RuntimeException('La suppression aurait dû échouer.');
+    } catch (MapHttpException $error) {
+        assertScenariosTest($error->getStatusCode() === 404, 'Seul un scénario existant dans la campagne peut être supprimé.');
+    }
+}
+mapScenarioDelete($pdo, 1, 1);
+try {
+    mapScenarioFind($pdo, 1, 1);
+    throw new RuntimeException('Le scénario supprimé ne doit plus être accessible.');
+} catch (MapHttpException $error) {
+    assertScenariosTest($error->getStatusCode() === 404, 'Le scénario supprimé doit être introuvable.');
+}
+assertScenariosTest(mapScenarioImageIds($pdo, 1) === [], 'Les images du scénario supprimé sont supprimées.');
+assertScenariosTest(mapScenarioFind($pdo, 2, 2)['title'] === 'Test B'
+    && mapScenarioImageIds($pdo, 2) === [$otherImage => true], 'L’autre scénario et ses images sont conservés.');
 echo "Scénarios OK\n";

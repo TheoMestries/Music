@@ -86,6 +86,12 @@ function mapValidateSheetTemplate(string $name, array $pages, array $fields): ar
             $clean[$key]=(float)$value;
         }
         if ($clean['x']<0 || $clean['y']<0 || $clean['w']<0.005 || $clean['h']<0.005 || $clean['x']+$clean['w']>1.00001 || $clean['y']+$clean['h']>1.00001 || $clean['font']<0.005 || $clean['font']>0.08) throw new DomainException('La zone doit rester à l’intérieur de la page.');
+        if ($type === 'text' && array_key_exists('align', $field)) {
+            if (!in_array($field['align'], ['left', 'center', 'right'], true)) {
+                throw new DomainException('Alignement de zone invalide.');
+            }
+            $clean['align'] = $field['align'];
+        }
         $cleanFields[]=$clean;
     }
     return [$name, json_encode($cleanPages, JSON_THROW_ON_ERROR), json_encode($cleanFields, JSON_THROW_ON_ERROR)];

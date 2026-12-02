@@ -43,6 +43,7 @@ try {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= mapEscape(MAP_APP_NAME) ?> - Initialisation</title>
+    <link rel="icon" type="image/svg+xml" href="<?= mapEscape(mapUrl('/favicon.svg')) ?>">
     <link rel="stylesheet" href="./css/map.css">
   </head>
   <body>

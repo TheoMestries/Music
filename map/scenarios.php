@@ -11,6 +11,7 @@ try {
     $access = mapRequireCampaignGm($campaignId, $user);
     $pdo = mapGetDatabase();
     $pageQuery = ['campaignId' => $campaignId];
+    $codexUrl = static fn (array $query = []): string => mapUrlWithQuery('/codex.php', $pageQuery + $query);
     $reading = ($_GET['view'] ?? null) === 'read';
     $error = '';
     if (mapIsPostRequest()) {
@@ -19,6 +20,12 @@ try {
             throw new MapHttpException(405, 'Cette page est en lecture seule.');
         }
         mapEnforceCsrfToken();
+        if (($_POST['action'] ?? null) === 'delete') {
+            $scenarioId = mapValidatePositiveInt($_POST['scenarioId'] ?? null, 'Scénario');
+            mapScenarioDelete($pdo, $campaignId, $scenarioId);
+            mapAddFlash('success', 'Scénario supprimé.');
+            mapRedirectWithQuery('/scenarios.php', $pageQuery);
+        }
         try {
             $title = mapCodexText($_POST['title'] ?? null, 160, 'Le nom du scénario', true);
             $pdo->prepare('INSERT INTO campaign_scenarios (campaign_id, title) VALUES (?, ?)')->execute([$campaignId, $title]);
@@ -33,7 +40,7 @@ try {
     $list->execute([$campaignId]);
     $scenarios = $list->fetchAll();
     $scenarioId = isset($_GET['scenarioId']) ? mapValidatePositiveInt($_GET['scenarioId'], 'Scénario') : (int) ($scenarios[0]['id'] ?? 0);
-    $styleUrl = mapUrl('/css/scenarios.css?v=3');
+    $styleUrl = mapUrl('/css/scenarios.css?v=4');
     if ($reading && $scenarioId === 0) {
         mapThrowNotFound('Scénario introuvable.');
     }
@@ -42,7 +49,6 @@ try {
         $scenario = mapScenarioFind($pdo, $campaignId, $scenarioId);
         $codexEntries = mapCodexEntries($pdo, $campaignId);
         $imageIds = mapScenarioImageIds($pdo, $scenarioId);
-        $codexUrl = static fn (array $query): string => mapUrlWithQuery('/codex.php', $pageQuery + $query);
         $imageUrl = static fn (int $id): string => mapScenarioImageUrl($campaignId, $scenarioId, $id);
         $mentionMarkup = $reading ? static fn (string $text): string => mapCodexRichMentionMarkup($text, $codexEntries, $codexUrl, true) : null;
         foreach ($scenario['blocks'] as &$block) {
@@ -56,7 +62,10 @@ try {
             <article class="scenario-reader" aria-labelledby="scenario-reader-title">
                 <header class="scenario-reader-heading">
                     <h1 id="scenario-reader-title"><?= mapEscape($scenario['title']) ?></h1>
-                    <a class="button button-secondary button-small" href="<?= mapEscape(mapUrlWithQuery('/scenarios.php', $scenarioQuery)) ?>">Retour à l’éditeur</a>
+                    <div class="scenario-save">
+                        <a class="button button-secondary button-small" href="<?= mapEscape($codexUrl()) ?>">Codex</a>
+                        <a class="button button-secondary button-small" href="<?= mapEscape(mapUrlWithQuery('/scenarios.php', $scenarioQuery)) ?>">Retour à l’éditeur</a>
+                    </div>
                 </header>
                 <div class="scenario-blocks">
                     <?php foreach ($scenario['blocks'] as $index => $block): ?>
@@ -96,6 +105,7 @@ try {
                         <?= (int) $item['id'] === $scenarioId ? 'aria-current="page" data-scenario-current' : '' ?>><?= mapEscape($item['title']) ?></a>
                 <?php endforeach; ?>
             </nav>
+            <p><a class="button button-secondary button-small" href="<?= mapEscape($codexUrl()) ?>">Codex</a></p>
             <form method="post" action="<?= mapEscape(mapUrlWithQuery('/scenarios.php', $pageQuery)) ?>">
                 <?= mapCsrfField() ?>
                 <label for="scenario-new-title">Nom du nouveau scénario</label>
@@ -114,6 +124,13 @@ try {
                     <div class="scenario-save">
                         <button class="button button-secondary button-small" type="button" data-scenario-save>Enregistrer</button>
                         <a class="button button-small" data-scenario-read href="<?= mapEscape(mapUrlWithQuery('/scenarios.php', $scenarioQuery + ['view' => 'read'])) ?>">Mode lecture</a>
+                        <form method="post" action="<?= mapEscape(mapUrlWithQuery('/scenarios.php', $pageQuery)) ?>"
+                            data-scenario-delete data-confirm="Supprimer définitivement ce scénario et ses images ?">
+                            <?= mapCsrfField() ?>
+                            <input type="hidden" name="action" value="delete">
+                            <input type="hidden" name="scenarioId" value="<?= $scenarioId ?>">
+                            <button class="button button-danger button-small" type="submit">Supprimer le scénario</button>
+                        </form>
                     </div>
                 </div>
                 <p class="scenario-status" data-scenario-status role="status">Enregistré</p>
@@ -175,7 +192,7 @@ try {
         <?php endif; ?>
     </div>
     <?php
-    mapRenderPageEnd(['/js/scenarios.js'], 'scenario-3');
+    mapRenderPageEnd(['/js/scenarios.js'], 'scenario-5');
 } catch (Throwable $error) {
     mapRenderExceptionPage($error, 'scenarios', $user);
 }

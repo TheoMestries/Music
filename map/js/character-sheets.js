@@ -2,6 +2,9 @@
   const libraryBase = new URL('../vendor/pdfjs/', document.currentScript.src);
   const opened = new Map();
   const visibilityLabels = {private: 'Privé', campaign: 'Cette campagne', public: 'Public'};
+  const textZoneSizeKey = 'sus20:sheet-text-zone-size';
+  const defaultTextZoneSize = {w: .2, h: .04, font: .015};
+  const textZoneInstructions = 'Cliquez pour placer une zone de texte à la dernière taille utilisée, ou tracez un rectangle pour définir une nouvelle taille. Tracez les cases à cocher.';
   let pdfLibrary;
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
   window.MapCharacterSheets = {
@@ -170,6 +173,7 @@
               input.maxLength = 10000;
               input.spellcheck = false;
               input.style.fontSize = (field.font * 100) + 'cqw';
+              input.dataset.align = field.align ?? 'left';
             }
             position(zone, field);
             input.addEventListener('input', () => {
@@ -196,10 +200,33 @@
         const editor=make('dialog',null,'library-modal sheet-window sheet-designer');doc.body.append(editor);
         const view=config.windows.enhance(editor,template?'Modifier un modèle de fiche':'Créer un modèle de fiche');
         let pages=template?.pages ?? [],fields=template?.fields ?? [],selected=null,drawing=true,changed=false,busy=false;
+        const previousTextZone = fields.findLast(field => field.type !== 'checkbox');
+        let textZoneSize = previousTextZone
+          ? {w: previousTextZone.w, h: previousTextZone.h, font: previousTextZone.font}
+          : defaultTextZoneSize;
+        try {
+          const stored = JSON.parse(doc.defaultView.localStorage.getItem(textZoneSizeKey));
+          if (stored && [['w', .005, 1], ['h', .005, 1], ['font', .005, .08]].every(
+            ([key, min, max]) => Number.isFinite(stored[key]) && stored[key] >= min && stored[key] <= max
+          )) {
+            textZoneSize = {w: stored.w, h: stored.h, font: stored.font};
+          }
+        } catch {
+          // The editor can still remember the size while this window is open.
+        }
+        function rememberTextZoneSize(field) {
+          if (field.type === 'checkbox') return;
+          textZoneSize = {w: field.w, h: field.h, font: field.font};
+          try {
+            doc.defaultView.localStorage.setItem(textZoneSizeKey, JSON.stringify(textZoneSize));
+          } catch {
+            // Browser storage is optional.
+          }
+        }
         const name=make('input');name.placeholder='Nom du modèle';name.maxLength=160;name.setAttribute('aria-label','Nom du modèle');
         name.value=template?.name ?? '';
         const upload=make('input');upload.type='file';upload.accept='application/pdf,image/png,image/jpeg,image/gif,image/webp,image/avif';upload.multiple=true;upload.setAttribute('aria-label','Importer les pages du modèle');
-        const info=make('p',template?'Sélectionnez une zone pour la modifier ou tracez une nouvelle zone.':'Importez une image ou un PDF, puis tracez les zones de texte et les cases à cocher sur les pages.','sheet-status');info.setAttribute('aria-live','polite');
+        const info=make('p',template?textZoneInstructions:'Importez une image ou un PDF pour ajouter des zones.','sheet-status');info.setAttribute('aria-live','polite');
         const mode=button('Tracer des zones : activé',()=>{drawing=!drawing;mode.textContent='Tracer des zones : '+(drawing?'activé':'désactivé');mode.setAttribute('aria-pressed',String(drawing));});mode.setAttribute('aria-pressed','true');
         const drawType = make('select');
         drawType.append(new Option('Texte', 'text'), new Option('Case à cocher', 'checkbox'));
@@ -211,6 +238,10 @@
         const nameLabel=make('label','Nom du modèle');nameLabel.append(name);
         const zoneLabel=make('label','Zone sélectionnée');zoneLabel.append(label);
         const fontLabel=make('label','Taille du texte');fontLabel.append(font);
+        const align = make('select');
+        align.append(new Option('À gauche', 'left'), new Option('Centré', 'center'), new Option('À droite', 'right'));
+        const alignLabel = make('label', 'Alignement du texte');
+        alignLabel.append(align);
         const controls=make('div',null,'sheet-designer-controls');
         const saveTemplate=button('Enregistrer le modèle',async()=>{
           if(busy)return;
@@ -237,13 +268,14 @@
           }catch(error){info.textContent=error.message;info.classList.add('sheet-error');}
           finally{busy=false;saveTemplate.disabled=false;upload.disabled=false;}
         });
-        controls.append(nameLabel,upload,mode,drawTypeLabel,zoneLabel,fontLabel,remove,saveTemplate);
+        controls.append(nameLabel,upload,mode,drawTypeLabel,zoneLabel,fontLabel,alignLabel,remove,saveTemplate);
         const canvas=make('div',null,'sheet-pages');view.body.append(controls,info,canvas);
         name.addEventListener('input',()=>changed=true);
         function selectedField(){return fields.find(f=>f.id===selected);}
         function describeZone(zone, field) {
           zone.firstChild.textContent = field.type === 'checkbox' ? '✓' : field.label;
           zone.title = field.label;
+          zone.dataset.align = field.align ?? 'left';
           zone.setAttribute('aria-label', field.label + ' — flèches pour déplacer, Maj + flèches pour redimensionner');
         }
         label.addEventListener('input', () => {
@@ -254,15 +286,30 @@
           const zone = canvas.querySelector('[data-field="' + field.id + '"]');
           if (zone) describeZone(zone, field);
         });
-        font.addEventListener('change',()=>{const f=selectedField();if(f){f.font=clamp(Number(font.value)||15,5,80)/1000;changed=true;}});
+        font.addEventListener('change', () => {
+          const field = selectedField();
+          if (!field || field.type === 'checkbox') return;
+          field.font = clamp(Number(font.value) || 15, 5, 80) / 1000;
+          rememberTextZoneSize(field);
+          changed = true;
+        });
+        align.addEventListener('change', () => {
+          const field = selectedField();
+          if (!field || field.type === 'checkbox') return;
+          field.align = align.value;
+          const zone = canvas.querySelector('[data-field="' + field.id + '"]');
+          if (zone) describeZone(zone, field);
+          changed = true;
+        });
         function select(id) {
           selected = id;
           const field = selectedField();
           label.value = field?.label || '';
           font.value = field ? Math.round(field.font * 1000) : 15;
+          align.value = field?.align ?? 'left';
           label.disabled = remove.disabled = !field;
-          fontLabel.hidden = field?.type === 'checkbox';
-          font.disabled = !field || fontLabel.hidden;
+          fontLabel.hidden = alignLabel.hidden = field?.type === 'checkbox';
+          font.disabled = align.disabled = !field || fontLabel.hidden;
           canvas.querySelectorAll('.sheet-zone').forEach(zone => zone.classList.toggle('selected', zone.dataset.field === id));
         }
         function renderDesigner(){
@@ -283,7 +330,14 @@
                 event.preventDefault();select(f.id);
                 if(event.key==='Delete'){remove.click();return;}
                 const dx=event.key==='ArrowLeft'?-.002:event.key==='ArrowRight'?.002:0,dy=event.key==='ArrowUp'?-.002:event.key==='ArrowDown'?.002:0;
-                if(event.shiftKey){f.w=clamp(f.w+dx,.005,1-f.x);f.h=clamp(f.h+dy,.005,1-f.y);}else{f.x=clamp(f.x+dx,0,1-f.w);f.y=clamp(f.y+dy,0,1-f.h);}
+                if (event.shiftKey) {
+                  f.w = clamp(f.w + dx, .005, 1 - f.x);
+                  f.h = clamp(f.h + dy, .005, 1 - f.y);
+                  rememberTextZoneSize(f);
+                } else {
+                  f.x = clamp(f.x + dx, 0, 1 - f.w);
+                  f.y = clamp(f.y + dy, 0, 1 - f.h);
+                }
                 changed=true;position(zone,f);
               });page.append(zone);
             });
@@ -299,6 +353,11 @@
                 const type = drawType.value;
                 const defaultLabel = (type === 'checkbox' ? 'Case ' : 'Zone ') + (fields.length + 1);
                 f={id:'f_'+crypto.randomUUID().replaceAll('-',''),page:index,type,label:defaultLabel,x:start.x,y:start.y,w:0,h:0,font:.015};
+                if (type === 'text') {
+                  Object.assign(f, textZoneSize, {align: 'center'});
+                  f.x = clamp(start.x, 0, 1 - f.w);
+                  f.y = clamp(start.y, 0, 1 - f.h);
+                }
                 kind='draw';
                 node=make('div',null,'sheet-zone selected');
                 node.dataset.type=type;
@@ -308,9 +367,56 @@
                 position(node,f);
               }
               event.preventDefault();page.setPointerCapture(event.pointerId);
-              function drag(e){const p=point(e);if(kind==='move'){f.x=clamp(origin.x+p.x-start.x,0,1-f.w);f.y=clamp(origin.y+p.y-start.y,0,1-f.h);}else if(kind==='resize'){f.w=clamp(origin.w+p.x-start.x,.005,1-f.x);f.h=clamp(origin.h+p.y-start.y,.005,1-f.y);}else{f.x=Math.min(start.x,p.x);f.y=Math.min(start.y,p.y);f.w=Math.abs(p.x-start.x);f.h=Math.abs(p.y-start.y);}position(node,f);}
-              function end(e){page.removeEventListener('pointermove',drag);page.removeEventListener('pointerup',end);page.removeEventListener('pointercancel',cancel);if(page.hasPointerCapture(event.pointerId))page.releasePointerCapture(event.pointerId);if(kind==='draw'){if(f.w>=.005&&f.h>=.005){fields.push(f);selected=f.id;changed=true;}}else changed=true;renderDesigner();}
-              function cancel(e){if(origin)Object.assign(f,origin);page.removeEventListener('pointermove',drag);page.removeEventListener('pointerup',end);page.removeEventListener('pointercancel',cancel);renderDesigner();}
+              let dragged = false;
+              function drag(e) {
+                if (e.pointerId !== event.pointerId) return;
+                const p = point(e);
+                const dx = p.x - start.x;
+                const dy = p.y - start.y;
+                if (kind === 'move') {
+                  f.x = clamp(origin.x + dx, 0, 1 - f.w);
+                  f.y = clamp(origin.y + dy, 0, 1 - f.h);
+                } else if (kind === 'resize') {
+                  f.w = clamp(origin.w + dx, .005, 1 - f.x);
+                  f.h = clamp(origin.h + dy, .005, 1 - f.y);
+                } else {
+                  dragged ||= Math.hypot(e.clientX - event.clientX, e.clientY - event.clientY) >= 5;
+                  if (f.type === 'text' && !dragged) return;
+                  f.x = Math.min(start.x, p.x);
+                  f.y = Math.min(start.y, p.y);
+                  f.w = Math.abs(dx);
+                  f.h = Math.abs(dy);
+                }
+                position(node, f);
+              }
+              function finish() {
+                page.removeEventListener('pointermove', drag);
+                page.removeEventListener('pointerup', end);
+                page.removeEventListener('pointercancel', cancel);
+                if (page.hasPointerCapture(event.pointerId)) page.releasePointerCapture(event.pointerId);
+                renderDesigner();
+              }
+              function end(e) {
+                if (e.pointerId !== event.pointerId) return;
+                drag(e);
+                if (kind === 'draw') {
+                  if (f.w >= .005 && f.h >= .005) {
+                    fields.push(f);
+                    selected = f.id;
+                    rememberTextZoneSize(f);
+                    changed = true;
+                  }
+                } else {
+                  if (kind === 'resize' && (f.w !== origin.w || f.h !== origin.h)) rememberTextZoneSize(f);
+                  changed = true;
+                }
+                finish();
+              }
+              function cancel(e) {
+                if (e.pointerId !== event.pointerId) return;
+                if (origin) Object.assign(f, origin);
+                finish();
+              }
               page.addEventListener('pointermove',drag);page.addEventListener('pointerup',end);page.addEventListener('pointercancel',cancel);
             });
           });select(selected);
@@ -347,7 +453,7 @@
             }
             if(pages.length+incoming.length>12)throw new Error('Un modèle est limité à 12 pages.');
             if([...pages,...incoming].reduce((sum,p)=>sum+p.length,0)>6000000)throw new Error('Les pages converties dépassent 6 Mo. Importez moins de pages.');
-            pages.push(...incoming);changed=true;if(!name.value)name.value=upload.files[0].name.replace(/\.[^.]+$/,'');renderDesigner();info.textContent='Tracez les zones. Cliquez sur une zone pour la nommer, déplacez-la ou utilisez son coin inférieur droit pour la redimensionner. Les flèches déplacent la sélection, Maj + flèches la redimensionnent.';
+            pages.push(...incoming);changed=true;if(!name.value)name.value=upload.files[0].name.replace(/\.[^.]+$/,'');renderDesigner();info.textContent=textZoneInstructions;
           }catch(error){info.textContent=error.message;info.classList.add('sheet-error');}
           finally{busy=false;upload.disabled=saveTemplate.disabled=false;upload.value='';}
         });

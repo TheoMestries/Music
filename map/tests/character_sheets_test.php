@@ -92,12 +92,16 @@ expectNotesException(MapHttpException::class,404,static fn()=>mapAssignCharacter
 assertNotesTest(mapGetCharacterSheet(1,$character['id'],$owner)['values']->first_name === 'Ham','La fiche attribuée conserve ses valeurs après la suppression du modèle.');
 
 $mixedFields = [
-    $fields[0],
+    $fields[0] + ['align' => 'center'],
     ['id' => 'ready', 'page' => 0, 'label' => 'Prêt', 'type' => 'checkbox', 'x' => .1, 'y' => .2, 'w' => .03, 'h' => .03, 'font' => .015],
     ['id' => 'rested', 'page' => 0, 'label' => 'Reposé', 'type' => 'checkbox', 'x' => .2, 'y' => .2, 'w' => .03, 'h' => .03, 'font' => .015],
 ];
 $mixedTemplate = mapCreateSheetTemplate(1, 'Cases et texte', [$avatar], $mixedFields, $owner);
 assertNotesTest(array_column($mixedTemplate['fields'], 'type') === ['text', 'checkbox', 'checkbox'], 'Le modèle enregistre le type de chaque zone.');
+assertNotesTest($mixedTemplate['fields'][0]['align'] === 'center', 'Le modèle enregistre l’alignement du texte.');
+$badAlignment = $mixedFields;
+$badAlignment[0]['align'] = 'invalid';
+expectNotesException(DomainException::class, 0, static fn () => mapUpdateSheetTemplate(1, $mixedTemplate['id'], 'Alignement invalide', [$avatar], $badAlignment, $owner), 'Un alignement inconnu est refusé.');
 $mixedSheet = mapAssignCharacterSheet(1, $character['id'], $mixedTemplate['id'], $owner);
 assertNotesTest(array_column(mapTokenSheetFields($pdo, $character['id']), 'id') === ['name'], 'Seules les zones de texte sont proposées pour les barres de jeton.');
 expectNotesException(DomainException::class, 0,
@@ -106,7 +110,9 @@ mapSaveCharacterSheet(1, $character['id'], $mixedSheet['revision'], ['name' => '
 $mixedCodex = mapAssignCodexCharacterSheet($pdo, 1, $codexId, $mixedTemplate['id'], $owner);
 mapSaveCodexCharacterSheet($pdo, 1, $codexId, $mixedCodex['revision'], ['name' => 'Codex', 'ready' => false, 'rested' => true], $playerTwo);
 $mixedFields[1]['label'] = 'Prêt à partir';
-mapUpdateSheetTemplate(1, $mixedTemplate['id'], 'Cases renommées', [$avatar], $mixedFields, $owner);
+$mixedFields[0]['align'] = 'right';
+$updatedTemplate = mapUpdateSheetTemplate(1, $mixedTemplate['id'], 'Cases renommées', [$avatar], $mixedFields, $owner);
+assertNotesTest($updatedTemplate['fields'][0]['align'] === 'right', 'L’alignement du texte peut être modifié.');
 $currentValues = mapGetCharacterSheet(1, $character['id'], $owner)['values'];
 assertNotesTest($currentValues->name === 'Ham' && $currentValues->ready === true && $currentValues->rested === false,
     'La bibliothèque conserve le texte et les deux états des cases après modification du modèle.');

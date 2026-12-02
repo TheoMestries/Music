@@ -17,6 +17,15 @@ function mapScenarioFind(PDO $pdo, int $campaignId, int $scenarioId): array
     return $scenario;
 }
 
+function mapScenarioDelete(PDO $pdo, int $campaignId, int $scenarioId): void
+{
+    $query = $pdo->prepare('DELETE FROM campaign_scenarios WHERE campaign_id = ? AND id = ?');
+    $query->execute([$campaignId, $scenarioId]);
+    if ($query->rowCount() !== 1) {
+        mapThrowNotFound('Scénario introuvable.');
+    }
+}
+
 function mapScenarioImageUrl(int $campaignId, int $scenarioId, int $imageId): string
 {
     return mapUrlWithQuery('/scenario-image.php', ['campaignId' => $campaignId, 'scenarioId' => $scenarioId, 'imageId' => $imageId]);
@@ -68,17 +77,56 @@ function mapScenarioHtml(string $source, array $imageIds, ?callable $imageUrl = 
             return preg_match('~^(?:https?://|mailto:)[^\p{C}\s]+$~iuD', $href) === 1
                 ? '<a href="' . mapEscape($href) . '" target="_blank" rel="noopener noreferrer">' . $content . '</a>' : $content;
         }
-        if (in_array($tag, ['div', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'], true)) {
-            $alignment = $node->getAttribute('align');
-            if (preg_match('~^text-align:\s*(left|center|right|justify);?$~iD', trim($node->getAttribute('style')), $match)) {
-                $alignment = strtolower($match[1]);
-            }
-            if (in_array($alignment, ['left', 'center', 'right', 'justify'], true)) {
-                return '<' . $tag . ' style="text-align: ' . $alignment . '">' . $content . '</' . $tag . '>';
+        if (!in_array($tag, ['span', 'div', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'li', 'td', 'th',
+            'strong', 'b', 'em', 'i', 'u', 's', 'del', 'sup', 'sub', 'pre', 'code'], true)) {
+            return null;
+        }
+        $attributes = '';
+        $style = mapScenarioInlineStyle($node);
+        if ($style !== '') {
+            $attributes .= ' style="' . mapEscape($style) . '"';
+        }
+        if ($tag === 'td' || $tag === 'th') {
+            foreach (['colspan', 'rowspan'] as $name) {
+                $value = $node->getAttribute($name);
+                if (preg_match('/^[1-9]\d{0,2}$/D', $value)) {
+                    $attributes .= ' ' . $name . '="' . $value . '"';
+                }
             }
         }
-        return null;
+        return $tag === 'span' && $attributes === '' ? $content : '<' . $tag . $attributes . '>' . $content . '</' . $tag . '>';
     }, $renderText);
+}
+
+function mapScenarioInlineStyle(DOMElement $node): string
+{
+    $rules = [
+        'text-align' => 'left|center|right|justify|start|end',
+        'font-weight' => 'normal|bold|[1-9]00',
+        'font-style' => 'normal|italic|oblique',
+        'font-size' => '(?:[1-9]\d?(?:\.\d+)?(?:px|pt)|[0-5](?:\.\d+)?(?:em|rem)|[1-4]?\d{2}%)',
+        'text-decoration-line' => 'none|(?:underline|line-through|overline)(?: (?:underline|line-through|overline)){0,2}',
+        'color' => '\#[0-9a-f]{3,8}|[a-z]+|rgba?\([\d.,% \/]+\)',
+    ];
+    $rules['background-color'] = $rules['color'];
+    $styles = [];
+    $alignment = strtolower(trim($node->getAttribute('align')));
+    if (preg_match('~^(?:' . $rules['text-align'] . ')$~D', $alignment)) {
+        $styles['text-align'] = $alignment;
+    }
+    foreach (explode(';', $node->getAttribute('style')) as $declaration) {
+        [$property, $value] = array_pad(explode(':', strtolower($declaration), 2), 2, '');
+        $property = trim($property) === 'text-decoration' ? 'text-decoration-line' : trim($property);
+        $value = trim($value);
+        if (isset($rules[$property]) && preg_match('~^(?:' . $rules[$property] . ')$~D', $value)) {
+            $styles[$property] = $value;
+        }
+    }
+    $parts = [];
+    foreach ($styles as $property => $value) {
+        $parts[] = $property . ': ' . $value;
+    }
+    return implode('; ', $parts);
 }
 
 function mapScenarioImageIds(PDO $pdo, int $scenarioId): array
