@@ -239,6 +239,8 @@
     const dropdown = block.querySelector('[data-suggestions]');
     const filePicker = block.querySelector('[data-image-file]');
     const imageError = block.querySelector('[data-image-error]');
+    const tableDialog = block.querySelector('.scenario-table-dialog');
+    const tableForm = tableDialog.querySelector('form');
     let matches = [];
     let selected = 0;
     let savedRange = null;
@@ -432,7 +434,7 @@
       if (button.dataset.command) {
         format(button.dataset.command);
       } else if (button.hasAttribute('data-table')) {
-        format('insertHTML', '<table><thead><tr><th>Colonne 1</th><th>Colonne 2</th></tr></thead><tbody><tr><td>Cellule</td><td>Cellule</td></tr></tbody></table><p><br></p>');
+        tableDialog.showModal();
       } else if (button.hasAttribute('data-link')) {
         const url = window.prompt('Adresse du lien (https://…)')?.trim();
         if (!url) return;
@@ -451,6 +453,17 @@
       } else if (button.hasAttribute('data-image')) {
         filePicker.click();
       }
+    });
+    tableForm.addEventListener('submit', event => {
+      if (event.submitter?.value === 'cancel') return;
+      event.preventDefault();
+      const columns = tableForm.elements.namedItem('columns').valueAsNumber;
+      const rows = tableForm.elements.namedItem('rows').valueAsNumber;
+      const headings = Array.from({ length: columns }, (_, index) => '<th>Colonne ' + (index + 1) + '</th>').join('');
+      const row = '<tr>' + '<td><br></td>'.repeat(columns) + '</tr>';
+      tableDialog.close();
+      format('insertHTML', '<table><thead><tr>' + headings + '</tr></thead><tbody>'
+        + row.repeat(rows - 1) + '</tbody></table><p><br></p>');
     });
     toolbar.addEventListener('change', event => {
       const control = event.target;

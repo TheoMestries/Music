@@ -88,6 +88,7 @@
   background: var(--bg);
   line-height: 1.6;
   overflow-wrap: anywhere;
+  overflow-x: auto;
   white-space: pre-wrap;
 }
 .scenario-text:focus { outline: 1px solid var(--accent); }
@@ -95,6 +96,7 @@
 .scenario-text blockquote { margin-inline: 0; padding-inline-start: .85rem; border-inline-start: 2px solid var(--accent); }
 .scenario-text pre { padding: .65rem; background: var(--bg-elevated); white-space: pre-wrap; }
 .scenario-text table { max-width: 100%; border-collapse: collapse; }
+.scenario-table-dialog { width: min(24rem, 94vw); }
 .scenario-text th,
 .scenario-text td { padding: .35rem .6rem; border: 1px solid var(--border); }
 .scenario-reference { color: var(--accent-strong); font-weight: 650; }

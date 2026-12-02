@@ -40,7 +40,7 @@ try {
     $list->execute([$campaignId]);
     $scenarios = $list->fetchAll();
     $scenarioId = isset($_GET['scenarioId']) ? mapValidatePositiveInt($_GET['scenarioId'], 'Scénario') : (int) ($scenarios[0]['id'] ?? 0);
-    $styleUrl = mapUrl('/css/scenarios.css?v=4');
+    $styleUrl = mapUrl('/css/scenarios.css?v=5');
     if ($reading && $scenarioId === 0) {
         mapThrowNotFound('Scénario introuvable.');
     }
@@ -169,7 +169,7 @@ try {
                                 <option value="">Aligner</option><option value="justifyLeft">Gauche</option><option value="justifyCenter">Centré</option><option value="justifyRight">Droite</option><option value="justifyFull">Justifié</option>
                             </select>
                             <button type="button" data-command="insertHorizontalRule" aria-label="Séparateur" title="Séparateur">―</button>
-                            <button type="button" data-table>Tableau</button>
+                            <button type="button" data-table aria-haspopup="dialog">Tableau</button>
                             <button type="button" data-link>Lien</button>
                             <button type="button" data-command="unlink" aria-label="Retirer le lien" title="Retirer le lien">Sans lien</button>
                             <button type="button" data-image>Image</button>
@@ -184,6 +184,20 @@ try {
                         </div>
                         <p class="scenario-image-error" data-image-error role="alert" hidden></p>
                     </div>
+                    <dialog class="library-modal scenario-table-dialog" aria-label="Insérer un tableau">
+                        <form method="dialog" class="field-stack">
+                            <label class="field-group">Colonnes
+                                <input name="columns" type="number" min="1" max="20" value="2" required autofocus>
+                            </label>
+                            <label class="field-group">Lignes (en-tête compris)
+                                <input name="rows" type="number" min="2" max="30" value="2" required>
+                            </label>
+                            <div class="button-row">
+                                <button class="button" type="submit" value="insert">Insérer le tableau</button>
+                                <button class="button button-secondary" type="submit" value="cancel" formnovalidate>Annuler</button>
+                            </div>
+                        </form>
+                    </dialog>
                 </details>
             </template>
             <script type="application/json" id="scenario-data"><?= json_encode($editorData, JSON_HEX_TAG | JSON_THROW_ON_ERROR) ?></script>
@@ -192,7 +206,7 @@ try {
         <?php endif; ?>
     </div>
     <?php
-    mapRenderPageEnd(['/js/scenarios.js'], 'scenario-5');
+    mapRenderPageEnd(['/js/scenarios.js'], 'scenario-6');
 } catch (Throwable $error) {
     mapRenderExceptionPage($error, 'scenarios', $user);
 }
